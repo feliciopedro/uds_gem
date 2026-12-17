@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
@@ -62,8 +62,7 @@ interface FormContextType {
   submittedRecord: ApplicationRecord | null;
   submitApplicationForReview: () => Promise<boolean>;
   proceedToPayment: () => void;
-  completeSimulatedPayment: () => Promise<void>;
-  verifyPaystackPayment: (reference: string, activeDraftId?: string) => Promise<boolean>;
+  submitPaymentProof: (file: File, reference: string) => Promise<string | null>;
   resetForm: () => void;
   errors: Record<string, string>;
   isSavingDraft: boolean;
@@ -261,117 +260,49 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const completeSimulatedPayment = async () => {
-    let appNum = '';
-    let dataHash = '';
-    let submittedAt = new Date().toISOString();
-
+  const submitPaymentProof = async (file: File, reference: string): Promise<string | null> => {
+    if (!draftId) {
+      return 'Your application draft was not saved. Please go back to review and try again.';
+    }
     try {
-      const response = await fetch('/api/applications/verify-payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          draftId,
-          paymentReference: `PAYSTACK_VERIFIED_${Date.now()}`,
-          phone: formData.personalInfo.phone,
-          firstName: formData.personalInfo.firstName,
-        }),
-      });
+      const body = new FormData();
+      body.append('draftId', draftId);
+      body.append('proof', file);
+      body.append('reference', reference);
+      body.append('phone', formData.personalInfo.phone);
+      body.append('firstName', formData.personalInfo.firstName);
 
+      const response = await fetch('/api/applications/payment-proof', { method: 'POST', body });
       const result = await response.json();
-      if (result.success) {
-        appNum = result.applicationNumber;
-        dataHash = result.dataHash;
-        if (result.submittedAt) submittedAt = result.submittedAt;
+      if (!response.ok || !result.success) {
+        return result.error || 'Upload failed. Please try again.';
       }
+
+      const feeCurrency: 'GHS' | 'USD' =
+        serverFee?.currency || (formData.applicantCategory === 'Local Applicant' ? 'GHS' : 'USD');
+      const feeAmount =
+        serverFee?.amount || (formData.applicantCategory === 'Local Applicant' ? 150 : 15);
+
+      const record: ApplicationRecord = {
+        ...formData,
+        id: draftId,
+        applicationNumber: result.applicationNumber,
+        submittedAt: result.submittedAt || new Date().toISOString(),
+        feeCurrency,
+        feeAmount,
+        paymentStatus: 'proof_submitted',
+        applicationStatus: 'submitted',
+        dataHash: result.dataHash || '',
+      };
+
+      setSubmittedRecord(record);
+      setCurrentStep('confirmation');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
     } catch (e) {
-      console.warn('Payment verification API call fallback active:', e);
+      console.warn('Payment proof upload error:', e);
+      return 'Network error while uploading. Please check your connection and try again.';
     }
-
-    if (!appNum) {
-      const year = new Date().getFullYear();
-      appNum = `NSCD-${year}-00001`;
-    }
-
-    const feeCurrency: 'GHS' | 'USD' =
-      serverFee?.currency || (formData.applicantCategory === 'Local Applicant' ? 'GHS' : 'USD');
-    const feeAmount =
-      serverFee?.amount || (formData.applicantCategory === 'Local Applicant' ? 150 : 15);
-
-    const recordPayload = {
-      ...formData,
-      id: draftId || undefined,
-      applicationNumber: appNum,
-      submittedAt,
-      feeCurrency,
-      feeAmount,
-      paymentStatus: 'paid' as const,
-      applicationStatus: 'submitted' as const,
-    };
-
-    if (!dataHash) {
-      dataHash = await generateSHA256Hash(recordPayload);
-    }
-
-    const record: ApplicationRecord = {
-      ...recordPayload,
-      dataHash,
-    };
-
-    setSubmittedRecord(record);
-    setCurrentStep('confirmation');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const verifyPaystackPayment = async (reference: string, activeDraftId?: string): Promise<boolean> => {
-    try {
-      const response = await fetch('/api/paystack/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reference,
-          draftId: activeDraftId || draftId,
-          phone: formData.personalInfo.phone,
-          firstName: formData.personalInfo.firstName,
-        }),
-      });
-
-      const result = await response.json();
-      if (response.ok && result.success) {
-        const appNum = result.applicationNumber || `NSCD-${new Date().getFullYear()}-00001`;
-        const dataHash = result.dataHash || '';
-        const submittedAt = result.submittedAt || new Date().toISOString();
-
-        const feeCurrency: 'GHS' | 'USD' =
-          serverFee?.currency || (formData.applicantCategory === 'Local Applicant' ? 'GHS' : 'USD');
-        const feeAmount =
-          serverFee?.amount || (formData.applicantCategory === 'Local Applicant' ? 150 : 15);
-
-        const recordPayload = {
-          ...formData,
-          id: activeDraftId || draftId || undefined,
-          applicationNumber: appNum,
-          submittedAt,
-          feeCurrency,
-          feeAmount,
-          paymentStatus: 'paid' as const,
-          applicationStatus: 'submitted' as const,
-        };
-
-        const record: ApplicationRecord = {
-          ...recordPayload,
-          dataHash: dataHash || (await generateSHA256Hash(recordPayload)),
-        };
-
-        setSubmittedRecord(record);
-        setCurrentStep('confirmation');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return true;
-      }
-    } catch (e) {
-      console.warn('Paystack verification error:', e);
-    }
-    return false;
   };
 
   const resetForm = () => {
@@ -399,8 +330,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         submittedRecord,
         submitApplicationForReview,
         proceedToPayment,
-        completeSimulatedPayment,
-        verifyPaystackPayment,
+        submitPaymentProof,
         resetForm,
         errors,
         isSavingDraft,

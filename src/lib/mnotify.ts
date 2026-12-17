@@ -23,8 +23,11 @@ export async function sendMNotifySMS({
   recipientPhone: string;
   message: string;
 }): Promise<{ success: boolean; data?: any; error?: string }> {
-  const apiKey = process.env.MNOTIFY_API_KEY || 'Pge6NFHGQzEl3bp6Ca4Apqqc8';
-  const senderId = process.env.MNOTIFY_SENDER_ID || 'AgriConnect';
+  const apiKey = process.env.MNOTIFY_API_KEY;
+  const senderId = process.env.MNOTIFY_SENDER_ID || 'UDS-IISS';
+  if (!apiKey) {
+    return { success: false, error: 'MNOTIFY_API_KEY is not configured' };
+  }
 
   const formattedPhone = formatPhoneNumber(recipientPhone);
 

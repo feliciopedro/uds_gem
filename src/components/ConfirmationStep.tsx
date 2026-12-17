@@ -37,7 +37,7 @@ export const ConfirmationStep: React.FC = () => {
         </span>
         <h2 className="text-xl font-bold mt-1">Application Submitted Successfully</h2>
         <p className="text-xs text-emerald-100 mt-1 max-w-md mx-auto">
-          Your application for the National Security Career Development Program has been recorded and cryptographically signed.
+          Your application has been received. An administrator will verify your payment screenshot; you will be contacted if anything is wrong.
         </p>
       </div>
 
@@ -79,8 +79,8 @@ export const ConfirmationStep: React.FC = () => {
             <Award className="w-4 h-4 text-emerald-600" />
             <span className="font-medium text-gray-700">Payment & Submission Status:</span>
           </div>
-          <span className="font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded text-xs border border-emerald-300">
-            PAID & SUBMITTED ({submittedRecord.feeCurrency} {submittedRecord.feeAmount})
+          <span className="font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded text-xs border border-amber-300">
+            SUBMITTED · PAYMENT PENDING VERIFICATION ({submittedRecord.feeCurrency} {submittedRecord.feeAmount})
           </span>
         </div>
 

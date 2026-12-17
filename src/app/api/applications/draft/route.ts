@@ -112,6 +112,25 @@ export async function POST(req: NextRequest) {
     let savedId = draftId;
     let savedRow = null;
 
+    // Never let a draft save overwrite an application whose payment is submitted/approved
+    if (draftId) {
+      try {
+        const { data: existing } = await supabase
+          .from('applications')
+          .select('payment_status')
+          .eq('id', draftId)
+          .single();
+        if (existing && (existing.payment_status === 'proof_submitted' || existing.payment_status === 'paid')) {
+          return NextResponse.json(
+            { error: 'This application has already been submitted and can no longer be edited.' },
+            { status: 409 }
+          );
+        }
+      } catch {
+        // ignore: DB unavailable
+      }
+    }
+
     if (savedId) {
       try {
         // Upsert existing draft

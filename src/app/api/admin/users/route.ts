@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabaseClient';
-import { inMemoryAdmins, hashAdminPassword } from '@/lib/adminAuth';
+import { addInMemoryAdmin, hashAdminPassword, listInMemoryAdmins } from '@/lib/adminAuth';
+import { appendAuditLog } from '@/lib/auditLog';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const supabase = getSupabaseServerClient();
 
@@ -12,22 +13,14 @@ export async function GET(req: NextRequest) {
         .from('admin_users')
         .select('id, email, full_name, role, created_at')
         .order('created_at', { ascending: false });
-
-      if (!error && data && data.length > 0) {
-        adminList = data;
-      }
+      if (!error && data && data.length > 0) adminList = data;
     } catch (e) {
       console.warn('Supabase admin_users fetch query fallback active:', e);
     }
 
-    if (adminList.length === 0) {
-      adminList = inMemoryAdmins;
-    }
+    if (adminList.length === 0) adminList = listInMemoryAdmins();
 
-    return NextResponse.json({
-      success: true,
-      users: adminList,
-    });
+    return NextResponse.json({ success: true, users: adminList });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to fetch admin users' }, { status: 500 });
   }
@@ -35,91 +28,60 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const actor = req.headers.get('x-admin-email');
+    if (!actor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { email, full_name, password, role } = await req.json();
 
     if (!email || !full_name || !password) {
-      return NextResponse.json(
-        { error: 'Full Name, Email, and Password are required.' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Full Name, Email, and Password are required.' }, { status: 400 });
+    }
+    if (String(password).length < 12) {
+      return NextResponse.json({ error: 'Password must be at least 12 characters.' }, { status: 400 });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanName = String(full_name).trim();
     const supabase = getSupabaseServerClient();
-    const hashedPassword = await hashAdminPassword(password);
+    const hashedPassword = hashAdminPassword(String(password));
     const assignedRole = role || 'Admin';
+    const created_at = new Date().toISOString();
+    let id = `admin-${Date.now()}`;
 
-    const newUserObj = {
-      id: `admin-${Date.now()}`,
-      email: cleanEmail,
-      full_name: full_name.trim(),
-      password_hash: hashedPassword,
-      role: assignedRole,
-      created_at: new Date().toISOString(),
-    };
-
-    // Save to Supabase admin_users table
-    let savedInDb = false;
     try {
       const { data, error } = await supabase
         .from('admin_users')
-        .insert({
-          email: cleanEmail,
-          full_name: full_name.trim(),
-          password_hash: hashedPassword,
-          role: assignedRole,
-        })
+        .insert({ email: cleanEmail, full_name: cleanName, password_hash: hashedPassword, role: assignedRole })
         .select()
         .single();
-
-      if (!error && data) {
-        savedInDb = true;
-        newUserObj.id = data.id;
-      }
+      if (!error && data) id = data.id;
     } catch (dbErr) {
       console.warn('Supabase admin_users insert fallback active:', dbErr);
     }
 
-    // Always append to in-memory fallback list so it works seamlessly regardless of database setup
-    if (!inMemoryAdmins.some((a) => a.email === cleanEmail)) {
-      inMemoryAdmins.unshift({
-        id: newUserObj.id,
-        email: cleanEmail,
-        full_name: full_name.trim(),
-        role: assignedRole,
-        created_at: newUserObj.created_at,
-      });
-    }
+    addInMemoryAdmin({
+      id,
+      email: cleanEmail,
+      full_name: cleanName,
+      role: assignedRole,
+      created_at,
+      password_hash: hashedPassword,
+    });
 
-    // Append Audit Log Entry
-    try {
-      const auditPayload = {
-        action: 'ADMIN_USER_CREATED',
-        details: { email: cleanEmail, full_name, role: assignedRole },
-        timestamp: new Date().toISOString(),
-        entry_hash: hashedPassword,
-      };
-      await supabase.from('application_audit_logs').insert(auditPayload);
-    } catch (auditErr) {
-      console.warn('Audit log insert warning:', auditErr);
-    }
+    await appendAuditLog({
+      admin_email: actor,
+      action: 'ADMIN_USER_CREATED',
+      target_resource: cleanEmail,
+      details: { email: cleanEmail, full_name: cleanName, role: assignedRole },
+    });
 
     return NextResponse.json({
       success: true,
       message: `Admin user ${cleanEmail} created successfully.`,
-      user: {
-        id: newUserObj.id,
-        email: cleanEmail,
-        full_name: full_name.trim(),
-        role: assignedRole,
-        created_at: newUserObj.created_at,
-      },
+      user: { id, email: cleanEmail, full_name: cleanName, role: assignedRole, created_at },
     });
   } catch (err: any) {
     console.error('Create admin user error:', err);
-    return NextResponse.json(
-      { error: err.message || 'Error creating admin user' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: err.message || 'Error creating admin user' }, { status: 500 });
   }
 }

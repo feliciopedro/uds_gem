@@ -1,4 +1,4 @@
-export type ProgramLevel = 'Basic Program' | 'Advanced Program';
+﻿export type ProgramLevel = 'Basic Program' | 'Advanced Program';
 export type ProgramType = ProgramLevel;
 
 export type ApplicantCategory = 'Local Applicant' | 'International Applicant';
@@ -94,10 +94,15 @@ export interface SupabaseApplicationRow {
 
   application_fee_amount: number;
   application_fee_currency: 'GHS' | 'USD';
-  payment_status: 'pending' | 'paid';
+  payment_status: 'pending' | 'proof_submitted' | 'paid' | 'rejected';
   application_status: 'draft' | 'submitted';
   sms_status?: 'pending' | 'sent' | 'failed';
   data_hash?: string;
+  payment_reference?: string | null;
+  payment_proof_path?: string | null;
+  payment_reviewed_by?: string | null;
+  payment_reviewed_at?: string | null;
+  payment_review_note?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -108,7 +113,7 @@ export interface ApplicationRecord extends ApplicationFormData {
   submittedAt: string;
   feeCurrency: 'GHS' | 'USD';
   feeAmount: number;
-  paymentStatus: 'pending' | 'paid';
+  paymentStatus: 'pending' | 'proof_submitted' | 'paid' | 'rejected';
   applicationStatus: 'draft' | 'submitted';
   smsStatus?: 'pending' | 'sent' | 'failed';
   dataHash: string;

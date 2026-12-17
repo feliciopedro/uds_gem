@@ -7,13 +7,56 @@ import { X, User, GraduationCap, Briefcase, BookOpen, ShieldCheck, Printer, Chec
 interface ApplicationDetailModalProps {
   application: SupabaseApplicationRow | null;
   onClose: () => void;
+  onPaymentReviewed?: () => void;
 }
 
 export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
   application,
   onClose,
+  onPaymentReviewed,
 }) => {
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [localStatus, setLocalStatus] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setNote('');
+    setError('');
+    setLocalStatus(null);
+  }, [application?.id]);
+
   if (!application) return null;
+
+  const paymentStatus = localStatus || application.payment_status;
+  const hasProof = !!application.payment_proof_path;
+
+  const review = async (decision: 'approve' | 'reject') => {
+    if (decision === 'reject' && !note.trim()) {
+      setError('Enter a reason for rejecting this payment.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/applications/${application.id}/payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Could not save decision.');
+      } else {
+        setLocalStatus(data.payment_status);
+        onPaymentReviewed?.();
+      }
+    } catch {
+      setError('Network error. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -59,12 +102,14 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
               <span className="font-bold text-gray-700">Payment Status:</span>
               <span
                 className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${
-                  application.payment_status === 'paid'
+                  paymentStatus === 'paid'
                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : paymentStatus === 'rejected'
+                    ? 'bg-red-100 text-red-800 border-red-300'
                     : 'bg-amber-100 text-amber-800 border-amber-300'
                 }`}
               >
-                {application.payment_status?.toUpperCase()} ({feeDisplay})
+                {paymentStatus?.replace('_', ' ').toUpperCase()} ({feeDisplay})
               </span>
             </div>
 
@@ -81,6 +126,60 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
               </span>
             </div>
           </div>
+
+          {/* Payment proof review */}
+          {hasProof && (
+            <div className="border border-gray-200 rounded-lg p-4 space-y-3">
+              <div className="font-bold text-[#0B1D3A] border-b pb-2 text-xs uppercase tracking-wider">
+                Payment Proof
+              </div>
+              {application.payment_reference && (
+                <p>
+                  Reference: <b>{application.payment_reference}</b>
+                </p>
+              )}
+              <a href={`/api/admin/applications/${application.id}/payment-proof`} target="_blank" rel="noreferrer">
+                <img
+                  src={`/api/admin/applications/${application.id}/payment-proof`}
+                  alt="Payment screenshot"
+                  className="max-h-96 rounded border border-gray-200"
+                />
+              </a>
+              {application.payment_reviewed_by && (
+                <p className="text-gray-500">
+                  Reviewed by {application.payment_reviewed_by}
+                  {application.payment_review_note ? ` — ${application.payment_review_note}` : ''}
+                </p>
+              )}
+              {paymentStatus === 'proof_submitted' && (
+                <div className="space-y-2">
+                  {error && <p className="text-red-600 font-medium">{error}</p>}
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Note (required when rejecting)"
+                    className="w-full border border-gray-300 rounded-md px-3 py-2 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      disabled={busy}
+                      onClick={() => review('approve')}
+                      className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2 rounded-md disabled:opacity-50"
+                    >
+                      Approve payment
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => review('reject')}
+                      className="bg-red-700 hover:bg-red-800 text-white font-bold px-4 py-2 rounded-md disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 1. Personal Details */}
           <div className="border border-gray-200 rounded-lg p-4 space-y-2">

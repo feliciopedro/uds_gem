@@ -175,7 +175,12 @@ export default function AdminDashboardPage() {
     });
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/admin/logout', { method: 'POST' });
+    } catch (e) {
+      console.warn('Logout warning:', e);
+    }
     router.push('/admin/login');
   };
 
@@ -366,8 +371,10 @@ export default function AdminDashboardPage() {
               className="text-xs px-2.5 py-1.5 border border-gray-300 rounded-md bg-white text-gray-700 font-medium focus:outline-none"
             >
               <option value="All">All Payments</option>
-              <option value="paid">Paid</option>
-              <option value="pending">Pending</option>
+              <option value="proof_submitted">Awaiting Review</option>
+              <option value="paid">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="pending">Pending (no proof)</option>
             </select>
 
             {/* Export CSV Button */}
@@ -459,6 +466,8 @@ export default function AdminDashboardPage() {
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               app.payment_status === 'paid'
                                 ? 'bg-emerald-100 text-emerald-800'
+                                : app.payment_status === 'rejected'
+                                ? 'bg-red-100 text-red-800'
                                 : 'bg-amber-100 text-amber-800'
                             }`}
                           >
@@ -467,7 +476,7 @@ export default function AdminDashboardPage() {
                             ) : (
                               <Clock className="w-3 h-3 text-amber-600" />
                             )}
-                            {app.payment_status?.toUpperCase()}
+                            {app.payment_status?.replace('_', ' ').toUpperCase()}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-gray-500 text-[11px]">
@@ -501,6 +510,7 @@ export default function AdminDashboardPage() {
       <ApplicationDetailModal
         application={selectedApplication}
         onClose={() => setSelectedApplication(null)}
+        onPaymentReviewed={fetchData}
       />
 
       {/* ADMIN USER MANAGEMENT MODAL */}
